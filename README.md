@@ -15,7 +15,7 @@
 - **谁更容易中招**：南北方各自排名前三的病原体
 - **官方分析与健康提示**：原文摘录，不自行编写医疗建议
 - **每月法定传染病**：流感、手足口、感染性腹泻（含诺如）、水痘、猩红热、新冠的近两年月度小走势，以及当月发病数前十和环比
-- 右侧：流感监测周报（甲 / 乙型、H3N2 / H1N1 占比与概要）、更新节奏、来源状态
+- 右侧：流感监测周报（甲 / 乙型、H1N1 / H3N2 占比与概要，原文没给就不显示）、更新节奏、来源状态
 - 深色 / 浅色主题，手机适配
 
 数据仅供了解流行趋势，不构成医疗建议；身体不适请及时就医。
@@ -67,7 +67,7 @@ GitHub Pages（index.html，fetch('data.json') 后纯前端渲染）
 **通用**
 - `fetch()`：带桌面 Chrome UA，超时 20 秒，UTF-8 解码
 - `text_of()`：去掉 `<script>` / `<style>` 和全部标签，合并空白；把老报告里「（ 10.5% ）」这类括号、百分号两侧的空格去掉，方便正则匹配
-- `list_page(section, pages)`：第 1 页是 `<栏目>/`，之后是 `index_1.html`、`index_2.html`…；用正则 `href="./YYYYMM/t…_….html"` 取详情链接和标题，某页请求失败就停止翻页
+- `list_page(section, pages)`：第 1 页是 `<栏目>/`，之后是 `index_1.html`、`index_2.html`…；用正则 `href="./YYYYMM/t…_….html"` 取详情链接和标题，第 1 页失败按来源异常处理，后面的页失败就停止翻页
 - 新期次之间 `time.sleep(0.3)`，补历史时放慢请求
 
 **哨点监测 `parse_ari()` / `ari()`**
@@ -83,7 +83,8 @@ GitHub Pages（index.html，fetch('data.json') 后纯前端渲染）
 **流感周报 `parse_flu()` / `flu()`**
 - 截至日期：「概要（截至2026年10月11日）」→ `until`
 - 概要：「概要」到「文件附件」（没有就取 2000 字），按「·」分条，第 1 条为 `summary`，第 2–3 条（各截 400 字）为 `more`（抗原性 / 耐药性等）
-- 占比：「甲型流感病毒占比X%、乙型流感病毒占比Y%」「A(H1N1)pdm09占比X%、A(H3N2)占比Y%」
+- 占比（`subtypes()`）：先去掉标点和空格再匹配，统一成**占全部流感阳性样本**的百分比。2026-11-08 期起原文直接给 H1N1 / H3N2 / B 系占全部阳性的比例，甲型 = H1N1 + H3N2；更早的原文给的是甲型内占比，换算后 `calc: true`。每次运行都从缓存的 `summary` 重算，改规则后往期自动回填
+- 全国流行水平（`nation_level()`）：「全国流感活动整体处于 / 进入X流行水平」→ `level.nation`；原文没写南北方时 `ili_south` / `ili_north` / `level` 为空，页面隐藏对应项
 - 暴发：「共报告N起流感样病例暴发疫情」；正文写「未报告流感样病例暴发」时记 0，都没有记 null
 - 按 URL 合并缓存，按 `until` 倒序，保留 30 期；兼容旧版只有单个 `flu` 字段的 data.json
 
@@ -93,7 +94,7 @@ GitHub Pages（index.html，fetch('data.json') 后纯前端渲染）
 - 解析不出病种的月份丢弃；按月份倒序保留 36 个月
 
 **容错 `main()` 里的 `run()`**
-- 每个来源单独 try：成功记 `ok: true, count`；失败记 `ok: false, error`（截 120 字），并沿用上次的数据和上次成功的 `updated`
+- 每个来源单独 try：成功记 `ok: true`；抓取失败、列表解析到 0 条、最新一期解析不出来（含「原文有分型数字但没匹配上」）都记 `ok: false, error`（截 120 字），沿用上次的数据和上次成功的 `updated`。`through` 是数据截止日，异常时页面写「数据停在某日」
 
 **前端计算（index.html）**
 - 首页结论：本周门急诊阳性率最高的病原体及其「较上周」百分点
@@ -122,14 +123,14 @@ GitHub Pages（index.html，fetch('data.json') 后纯前端渲染）
   "flu":  { 同 flus[0] },                    // 最新一期流感周报（兼容旧前端）
   "flus": [ {                                // 按 until 倒序，最多 30 期
     "title", "url", "until": "2026-10-11", "summary",
-    "a_pct", "b_pct", "h1n1_pct", "h3n2_pct", "outbreaks",
+    "a_pct", "b_pct", "h1n1_pct", "h3n2_pct", "calc", "outbreaks",
     "more": ["抗原性 / 耐药性等要点", ...]
   } ],
   "months": [ {                              // 新的在前，最多 36 个月
     "month": "2026-08", "url", "total", "deaths",
     "diseases": { "流行性感冒": [发病, 死亡], ... }
   } ],
-  "sources": [ { "name", "ok", "count", "updated", "error?" } ]   // 三个来源的抓取状态
+  "sources": [ { "id", "name", "ok", "count", "updated", "through", "error?" } ]   // 三个来源的抓取状态
 }
 ```
 

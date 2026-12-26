@@ -60,6 +60,8 @@
     .hero .wk { font-size: 12.5px; color: var(--text-3); }
     .hero h1 { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; margin-top: 4px; line-height: 1.35; }
     .hero h1 em { font-style: normal; background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+    .stale { margin-bottom: 14px; padding: 10px 14px; border-radius: 12px; font-size: 13px; line-height: 1.6; background: color-mix(in srgb, var(--mid) 14%, transparent); border: 1px solid color-mix(in srgb, var(--mid) 45%, transparent); }
+    .levels:empty { display: none; }
     .levels { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
     .lv { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; background: var(--panel-2); font-size: 13px; color: var(--text-2); }
     .lv b { color: var(--c); font-weight: 600; }
@@ -247,6 +249,8 @@
     .lg i { display: inline-block; width: 14px; height: 0; border-top: 2px solid var(--c); vertical-align: middle; margin-right: 5px; }
     .lg i.dash { border-top-style: dashed; }
     .week-row td:first-child { white-space: nowrap; }
+    /* 手机列表表格：整行可点，去掉「详情」列并收窄间距，保证各列完整显示 */
+    @media (max-width: 760px) { td.go, th:last-child:empty { display: none; } .week-row td, tr[data-kit-item] td, .table-wrap th { padding-left: 7px; padding-right: 7px; } }
   </style>
 <script defer src="https://climb0516.github.io/site-analytics/track.js" data-site="health-weekly"></script>
 </head>
@@ -513,6 +517,16 @@ const tag = t => t ? `<span>${esc(t)}</span>` : '';
 // 抽屉内图表宽度（与 kit-sheet 宽度一致，减去内边距）
 const drawerW = () => innerWidth <= 760 ? innerWidth - 32 : Math.min(620, Math.max(440, innerWidth * 0.42)) - 40;
 
+// 流感流行水平：原文有时分南北方，有时只给全国，有时不给；没给的就不显示
+const LV = [['nation', '全国'], ['south', '南方'], ['north', '北方']];
+const lvTags = w => LV.map(([k, l]) => tag(w.level?.[k] && l + w.level[k]));
+const lvText = w => LV.filter(([k]) => w.level?.[k]).map(([k, l]) => `<span style="white-space:nowrap">${l}${esc(w.level[k].replace('流行水平', ''))}</span>`).join(' ');
+const joinHas = arr => arr.filter(([, v]) => v != null).map(([l, v]) => `${l} ${v}%`).join(' · ');   // 只列原文给了的项
+const hasSub = f => f && f.a_pct != null && f.b_pct != null;
+// 来源异常（抓取失败、列表 0 条、最新一期解析不出来）：写明数据停在哪天
+const dayText = t => !t ? '' : t.length === 7 ? `${+t.slice(0, 4)}年${+t.slice(5)}月` : md(t);
+const staleText = s => s.ok ? '' : `${s.name}数据停在${dayText(s.through) || (s.updated ? md(s.updated) : '未知日期')}`;
+
 function render() {
   renderAside();
   if (KIT.route($('#main'))) return;   // #/list/… 列表页
@@ -524,18 +538,16 @@ function render() {
   const iliChg = prev?.ili != null && w.ili != null ? w.ili - prev.ili : null;
   const nDis = Object.keys(D.months[0].diseases).filter(n => !isTotal(n)).length;
 
-  $('#main').innerHTML = `
+  const stale = D.sources.map(staleText).filter(Boolean).join('，');
+  $('#main').innerHTML = `${stale ? `<div class="stale">⚠️ ${esc(stale)}。来源暂时抓取异常，下面是之前的数据，恢复后会自动更新。</div>` : ''}
     <section class="panel hero" data-kit-item="week/${wid(w)}">
       <div class="wk">${w.year} 年第 ${w.week} 周 · ${md(w.period?.[0])}–${md(w.period?.[1])} · 中国疾控中心哨点监测</div>
       <h1>本周门诊头号病原体是<em>${esc(short(topName))}</em>，阳性率 ${top?.rate}%${top?.chg != null ? `，比上周${top.chg > 0 ? '上升' : top.chg < 0 ? '下降' : '持平'}${top.chg ? ' ' + Math.abs(top.chg) + ' 个百分点' : ''}` : ''}</h1>
-      <div class="levels">
-        ${w.level?.south ? `<span class="lv" style="--c:${lvColor(w.level.south)}">南方流感 <b>${esc(w.level.south)}</b></span>` : ''}
-        ${w.level?.north ? `<span class="lv" style="--c:${lvColor(w.level.north)}">北方流感 <b>${esc(w.level.north)}</b></span>` : ''}
-      </div>
+      <div class="levels">${LV.map(([k, l]) => w.level?.[k] ? `<span class="lv" style="--c:${lvColor(w.level[k])}">${l}流感 <b>${esc(w.level[k])}</b></span>` : '').join('')}</div>
     </section>
     <div class="kpis">
-      <div class="panel kpi" data-kit-item="pathogen/ili"><span class="k">流感样病例占门诊</span><span class="v">${w.ili ?? '—'}<small>%</small> ${chgHtml(iliChg)}</span><span class="s">南方 ${w.ili_south ?? '—'}% · 北方 ${w.ili_north ?? '—'}%</span></div>
-      <div class="panel kpi" data-kit-item="pathogen/flu"><span class="k">流感阳性率（门诊）</span><span class="v">${fluR?.rate ?? '—'}<small>%</small> ${chgHtml(fluR?.chg)}</span><span class="s">${f?.h3n2_pct ? `甲型 ${f.a_pct}% · 其中 H3N2 ${f.h3n2_pct}%` : ''}</span></div>
+      <div class="panel kpi" data-kit-item="pathogen/ili"><span class="k">流感样病例占门诊</span><span class="v">${w.ili ?? '—'}<small>%</small> ${chgHtml(iliChg)}</span><span class="s">${joinHas([['南方', w.ili_south], ['北方', w.ili_north]]) || (prev?.ili != null ? `上周 ${prev.ili}%` : '')}</span></div>
+      <div class="panel kpi" data-kit-item="pathogen/flu"><span class="k">流感阳性率（门诊）</span><span class="v">${fluR?.rate ?? '—'}<small>%</small> ${chgHtml(fluR?.chg)}</span><span class="s">${hasSub(f) ? `阳性样本中 ${joinHas(f.h1n1_pct >= f.h3n2_pct ? [['H1N1', f.h1n1_pct], ['乙型', f.b_pct]] : [['H3N2', f.h3n2_pct], ['乙型', f.b_pct]])}` : ''}</span></div>
       <div class="panel kpi" data-kit-item="pathogen/covid"><span class="k">新冠阳性率（门诊）</span><span class="v">${covid?.rate ?? '—'}<small>%</small> ${chgHtml(covid?.chg)}</span><span class="s">住院 ${w.inpatient['新型冠状病毒']?.rate ?? '—'}%</span></div>
       <div class="panel kpi" ${f ? `data-kit-item="flu/${fid(f)}"` : ''}><span class="k">流感样病例暴发</span><span class="v">${f?.outbreaks ?? '—'}<small>起</small></span><span class="s">${f?.until ? '截至 ' + md(f.until) : ''}</span></div>
     </div>
@@ -579,8 +591,9 @@ function renderAside() {
   $('#aside').innerHTML = `
     <div class="panel widget">
       <h3 ${f ? `data-kit-item="flu/${fid(f)}" style="cursor:pointer;display:flex"` : ''}>🦠 流感监测周报${f ? '<span class="muted" style="margin-left:auto;font-weight:500">详情 ›</span>' : ''}</h3>
-      ${f ? `<div class="mini-row"><span>甲型 / 乙型</span><b>${f.a_pct ?? '—'}% / ${f.b_pct ?? '—'}%</b></div>
-      <div class="mini-row"><span>甲型中 H3N2 / H1N1</span><b>${f.h3n2_pct ?? '—'}% / ${f.h1n1_pct ?? '—'}%</b></div>
+      ${f ? `${hasSub(f) ? `<div class="mini-row"><span>甲型 / 乙型</span><b>${f.a_pct}% / ${f.b_pct}%</b></div>` : ''}
+      ${f.h3n2_pct != null && f.h1n1_pct != null ? `<div class="mini-row"><span>H1N1 / H3N2（均属甲型）</span><b>${f.h1n1_pct}% / ${f.h3n2_pct}%</b></div>` : ''}
+      ${hasSub(f) ? '<div class="note">均为占全部流感阳性样本的比例</div>' : ''}
       <div class="note" style="margin-top:8px">${esc(f.summary)}</div>
       <div class="note" style="margin-top:6px;display:flex;gap:8px"><a class="kit-morelink" href="#/list/flu">往期 ${(D.flus || [f]).length} 期 →</a><span class="spacer"></span><a href="${esc(f.url)}" target="_blank" rel="noopener">原文 ↗</a></div>` : '<div class="note">暂无</div>'}
     </div>
@@ -590,7 +603,7 @@ function renderAside() {
     </div>
     <div class="panel widget">
       <h3>📡 数据来源 · ${D.sources.filter(s => s.ok).length}/${D.sources.length} 正常</h3>
-      ${D.sources.map(s => `<div class="mini-row"><span>${esc(s.name)}</span><span class="${s.ok ? 'ok' : 'bad'}">${s.ok ? '正常 · ' + (s.count ?? '') : '失败 · 沿用旧数据'}</span></div>`).join('')}
+      ${D.sources.map(s => `<div class="mini-row"><span>${esc(s.name)}</span><span class="${s.ok ? 'ok' : 'bad'}">${s.ok ? '正常 · ' + (s.count ?? '') : '异常 · 停在' + (dayText(s.through) || md(s.updated))}</span></div>`).join('')}
       <div class="note" style="margin-top:6px">最近抓取 ${new Date(D.updated).toLocaleString('zh-CN', { hour12: false })}</div>
     </div>`;
   $('#updated').textContent = '更新于 ' + ago(D.updated);
@@ -703,7 +716,7 @@ KIT.item('pathogen', id => {
     const chg = D.weeks[1]?.ili != null && w.ili != null ? +(w.ili - D.weeks[1].ili).toFixed(1) : null;
     const peak = D.weeks.filter(x => x.ili != null).reduce((a, b) => b.ili > a.ili ? b : a, D.weeks[0]);
     return { title: '流感样病例百分比（ILI%）', sub: `${weekLabel(w)} · 门急诊就诊者中流感样病例的占比`, thumbIcon: '🤒', thumbBg: 'color-mix(in srgb, var(--accent) 18%, transparent)',
-      tags: [tag(w.level?.south && '南方' + w.level.south), tag(w.level?.north && '北方' + w.level.north)],
+      tags: lvTags(w),
       big: `<b>${w.ili ?? '—'}%</b><span class="muted">全国</span>${chgHtml(chg)}`,
       body: KIT.sec('本周', KIT.kv([['全国', w.ili != null ? w.ili + '%' : ''], ['南方省份', w.ili_south != null ? w.ili_south + '%' : ''], ['北方省份', w.ili_north != null ? w.ili_north + '%' : ''],
           ['较上周', chg != null ? (chg > 0 ? '+' : '') + chg + ' 个百分点' : ''], [`近 ${D.weeks.length} 周最高`, peak?.ili != null ? `${peak.ili}%（${weekTick(peak)}）` : '']]))
@@ -746,7 +759,7 @@ KIT.item('week', id => {
   const i = D.weeks.findIndex(x => wid(x) === id), w = D.weeks[i]; if (!w) return null;
   const out = Object.entries(w.outpatient).sort((a, b) => b[1].rate - a[1].rate), top = out[0];
   return { title: `${weekLabel(w)}呼吸道传染病哨点监测`, sub: `${w.period ? `${w.period[0]} 至 ${w.period[1]}` : ''} · 中国疾控中心`, thumbIcon: '📋', thumbBg: 'color-mix(in srgb, var(--accent) 18%, transparent)',
-    tags: [tag(i === 0 && '最新一期'), tag(w.level?.south && '南方' + w.level.south), tag(w.level?.north && '北方' + w.level.north)],
+    tags: [tag(i === 0 && '最新一期'), ...lvTags(w)],
     big: `<b>${w.ili ?? '—'}%</b><span class="muted">流感样病例占门诊</span>${top ? `<span class="muted">· 门诊头号 ${esc(short(top[0]))} ${top[1].rate}%</span>` : ''}`,
     body: KIT.sec('关键数字', KIT.kv([['ILI 全国', w.ili != null ? w.ili + '%' : ''], ['南方', w.ili_south != null ? w.ili_south + '%' : ''], ['北方', w.ili_north != null ? w.ili_north + '%' : ''],
         ['门诊头号病原体', top ? `${short(top[0])} ${top[1].rate}%` : '']]))
@@ -769,7 +782,7 @@ KIT.item('flu', id => {
     big: f.a_pct != null ? `<b>${f.a_pct}%</b><span class="muted">甲型</span><b>${f.b_pct}%</b><span class="muted">乙型</span>`
       : f.outbreaks != null ? `<b>${f.outbreaks}</b><span class="muted">起流感样病例暴发</span>` : '',
     body: KIT.sec('关键数字', KIT.kv([['甲型占比', f.a_pct != null ? f.a_pct + '%' : ''], ['乙型占比', f.b_pct != null ? f.b_pct + '%' : ''],
-        ['甲型中 H1N1', f.h1n1_pct != null ? f.h1n1_pct + '%' : ''], ['甲型中 H3N2', f.h3n2_pct != null ? f.h3n2_pct + '%' : ''], ['暴发疫情', f.outbreaks != null ? f.outbreaks + ' 起' : '']]))
+        ['其中 H1N1', f.h1n1_pct != null ? f.h1n1_pct + '%' : ''], ['其中 H3N2', f.h3n2_pct != null ? f.h3n2_pct + '%' : ''], ['暴发疫情', f.outbreaks != null ? f.outbreaks + ' 起' : '']]), hasSub(f) ? `占全部流感阳性样本的比例${f.calc ? '；原文给的是甲型内占比，已换算' : ''}` : '')
       + KIT.sec('概要', KIT.p(f.summary))
       + (f.more?.length ? KIT.sec('毒株分析', f.more.map(t => KIT.p(t)).join('')) : '')
       + (hasOb ? KIT.sec(`近 ${fl.length} 期暴发疫情数`, lineChart('d-flu', old.map(x => x.title.match(/第\d+周/)?.[0] || x.until), old.map(x => (x.until || '').slice(5)), ob, { W: drawerW(), H: 180, unit: '起' })) : '')
@@ -820,18 +833,18 @@ KIT.list('weeks', (_, q, box) => {
   const all = D.weeks.filter(w => yr === 'all' || String(w.year) === yr);
   box.innerHTML = KIT.shell({ title: '往期周报', note: `呼吸道传染病哨点监测 · ${all.length} 期`,
     chips: [['all', '全部'], ...years.map(y => [y, y + ' 年'])].map(([k, n]) => ({ text: n, href: '#/list/weeks' + (k === 'all' ? '' : '?year=' + k), on: k === yr, count: D.weeks.filter(w => k === 'all' || String(w.year) === k).length })),
-    body: `<div class="panel"><div class="table-wrap"><table><tr><th>周次</th><th>日期</th><th class="num">ILI</th><th>门诊头号病原体</th><th>南方 / 北方</th><th></th></tr>
+    body: `<div class="panel"><div class="table-wrap"><table><tr><th>周次</th><th>日期</th><th class="num">ILI</th><th>门诊头号</th><th>流感水平</th><th></th></tr>
       ${all.slice(0, listN).map(w => { const t = Object.entries(w.outpatient).sort((a, b) => b[1].rate - a[1].rate)[0];
-        return `<tr data-kit-item="week/${wid(w)}" class="week-row"><td>${weekTick(w)}</td><td class="muted">${w.period ? `${md(w.period[0])}–${md(w.period[1])}` : ''}</td><td class="num">${w.ili != null ? w.ili + '%' : '—'}</td>
-          <td>${t ? `${esc(short(t[0]))} ${t[1].rate}%` : '—'}</td><td class="muted">${esc((w.level?.south || '—').replace('流行水平', ''))} / ${esc((w.level?.north || '—').replace('流行水平', ''))}</td><td class="go">详情 ›</td></tr>`; }).join('')}</table></div></div>`,
+        return `<tr data-kit-item="week/${wid(w)}" class="week-row"><td>${weekTick(w)}</td><td class="muted" style="white-space:nowrap">${w.period ? w.period.map(x => `${+x.slice(5, 7)}/${+x.slice(8, 10)}`).join('–') : ''}</td><td class="num">${w.ili != null ? w.ili + '%' : '—'}</td>
+          <td>${t ? `${esc(short(t[0]))} ${t[1].rate}%` : '—'}</td><td class="muted">${lvText(w)}</td><td class="go">详情 ›</td></tr>`; }).join('')}</table></div></div>`,
     more: moreBtn(all.length) });
 });
 KIT.list('flu', (_, q, box) => {
   const fl = D.flus || (D.flu ? [D.flu] : []);
   box.innerHTML = KIT.shell({ title: '中国流感监测周报', note: `国家流感中心 · 最近 ${fl.length} 期`,
     body: `<div class="panel"><div class="table-wrap"><table><tr><th>期次</th><th>截至</th><th class="num">甲 / 乙型</th><th class="num">暴发</th><th></th></tr>
-      ${fl.slice(0, listN).map(f => `<tr data-kit-item="flu/${fid(f)}"><td>${esc(f.title.replace('中国流感监测周报', ''))}</td><td class="muted">${f.until ? md(f.until) : ''}</td>
-        <td class="num">${f.a_pct != null ? `${f.a_pct}% / ${f.b_pct}%` : '—'}</td><td class="num">${f.outbreaks ?? '—'}</td><td class="go">详情 ›</td></tr>`).join('')}</table></div></div>`,
+      ${fl.slice(0, listN).map(f => `<tr data-kit-item="flu/${fid(f)}"><td>${esc(f.title.replace('中国流感监测周报', ''))}</td><td class="muted" style="white-space:nowrap">${f.until ? md(f.until) : ''}</td>
+        <td class="num">${hasSub(f) ? `${f.a_pct}% / ${f.b_pct}%` : '<span class="muted">原文未给</span>'}</td><td class="num">${f.outbreaks ?? '—'}</td><td class="go">详情 ›</td></tr>`).join('')}</table></div></div>`,
     more: moreBtn(fl.length) });
 });
 document.addEventListener('click', e => { if (e.target.closest('[data-kit-more]')) { listN += LPAGE; render(); } });
